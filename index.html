@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Desktop Control</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        :root {
+            --primary-glow: #00aaff;
+            --secondary-glow: #ff00ff;
+            --terminal-bg: rgba(20, 20, 30, 0.85);
+            --terminal-header: #2d3748;
+            --terminal-text: #00ff41;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+        }
+
+        #desktop {
+            width: 100%;
+            height: 100%;
+            background: url('desktop-bg.png') no-repeat center center/cover;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .desktop-icon {
+            position: absolute;
+            text-align: center;
+            cursor: pointer;
+            padding: 10px;
+            border-radius: 8px;
+            transition: background-color 0.2s;
+        }
+
+        .desktop-icon:hover {
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .desktop-icon img {
+            width: 64px;
+            height: 64px;
+        }
+
+        .desktop-icon span {
+            display: block;
+            margin-top: 5px;
+            text-shadow: 1px 1px 3px black;
+        }
+
+        #terminal-icon {
+            top: 30px;
+            left: 30px;
+        }
+        
+        #ai-cursor {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            background-image: url('ai-cursor.png');
+            background-size: contain;
+            z-index: 10000;
+            pointer-events: none;
+            transition: top 0.3s linear, left 0.3s linear;
+        }
+
+        #chat-widget {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: 400px;
+            max-width: 90vw;
+            background-color: rgba(30, 30, 45, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            z-index: 5000;
+        }
+
+        #chat-header {
+            padding: 10px 15px;
+            background-color: rgba(0,0,0,0.3);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: grab;
+        }
+
+        #chat-header img {
+            width: 30px;
+            height: 30px;
+        }
+
+        #chat-messages {
+            flex-grow: 1;
+            padding: 15px;
+            height: 250px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .chat-message {
+            padding: 8px 12px;
+            border-radius: 10px;
+            max-width: 85%;
+            word-wrap: break-word;
+        }
+
+        .user-message {
+            background-color: var(--primary-glow);
+            align-self: flex-end;
+            border-bottom-right-radius: 0;
+        }
+
+        .ai-message {
+            background-color: #3a3f4b;
+            align-self: flex-start;
+            border-bottom-left-radius: 0;
+        }
+        
+        .ai-message.thinking {
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.6; }
+            100% { opacity: 1; }
+        }
+
+        #chat-input-container {
+            display: flex;
+            padding: 10px;
+            border-top: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        #chat-input {
+            flex-grow: 1;
+            background: transparent;
+            border: none;
+            color: white;
+            outline: none;
+            font-size: 16px;
+        }
+
+        #voice-btn {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 20px;
+            cursor: pointer;
+            padding: 0 10px;
+            transition: color 0.2s;
+        }
+        #voice-btn.recording {
+            color: var(--primary-glow);
+            animation: recording-pulse 1s infinite;
+        }
+        @keyframes recording-pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+
+        /* Terminal Window */
+        #terminal-window {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 600px;
+            height: 400px;
+            background-color: var(--terminal-bg);
+            border: 1px solid rgba(255,255,255,0.3);
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+            display: none;
+            flex-direction: column;
+            resize: both;
+            overflow: hidden;
+            z-index: 1000;
+        }
+
+        #terminal-header {
+            background-color: var(--terminal-header);
+            padding: 8px;
+            cursor: move;
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+        }
+
+        #terminal-header-title {
+            color: #a0aec0;
+            margin-right: auto;
+            padding-left: 10px;
+            font-family: monospace;
+        }
+
+        .header-btn {
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            margin-left: 8px;
+            cursor: pointer;
+        }
+        #close-btn { background-color: #fc5753; }
+
+        #terminal-body {
+            flex-grow: 1;
+            padding: 10px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            color: var(--terminal-text);
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        
+        .prompt::before {
+            content: 'user@desktop:~$ ';
+            color: #a0aec0;
+        }
+        
+        .typed-cursor {
+            display: inline-block;
+            background-color: var(--terminal-text);
+            animation: blink 1s step-end infinite;
+            width: 0.5em;
+            height: 1em;
+            vertical-align: middle;
+        }
+        
+        @keyframes blink {
+          from, to { background-color: transparent }
+          50% { background-color: var(--terminal-text); }
+        }
+
+        /* Confirmation Modal */
+        #confirmation-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+        
+        #confirmation-dialog {
+            background: var(--terminal-bg);
+            padding: 25px;
+            border-radius: 10px;
+            border: 1px solid var(--primary-glow);
+            text-align: center;
+            box-shadow: 0 0 20px var(--primary-glow);
+        }
+
+        #confirmation-dialog p {
+            margin: 0 0 20px;
+            font-size: 1.1em;
+        }
+        
+        #confirmation-command {
+            font-family: monospace;
+            background: #1a202c;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            color: var(--terminal-text);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="desktop">
+        <div id="ai-cursor"></div>
+
+        <div id="terminal-icon" class="desktop-icon">
+            <img src="terminal-icon.png" alt="Terminal">
+            <span>Terminal</span>
+        </div>
+
+        <div id="terminal-window">
+            <div id="terminal-header">
+                <span id="terminal-header-title">/bin/bash</span>
+                <div id="close-btn" class="header-btn"></div>
+            </div>
+            <div id="terminal-body">
+                <div class="prompt"></div><span class="typed-cursor"></span>
+            </div>
+        </div>
+    </div>
+
+    <div id="chat-widget">
+        <div id="chat-header">
+            <img src="ai-avatar.png" alt="AI Avatar">
+            <span>Desktop AI Assistant</span>
+        </div>
+        <div id="chat-messages">
+            <div class="chat-message ai-message">Hello! How can I help you control the desktop today? You can speak or type your commands.</div>
+        </div>
+        <div id="chat-input-container">
+            <input type="text" id="chat-input" placeholder="Type or press mic to talk...">
+            <button id="voice-btn"><i class="fas fa-microphone"></i></button>
+        </div>
+    </div>
+
+    <div id="confirmation-modal">
+        <div id="confirmation-dialog">
+            <p>The AI wants to run the following command. Do you approve?</p>
+            <div id="confirmation-command"></div>
+            <button id="confirm-btn" class="btn btn-success me-2">Approve</button>
+            <button id="deny-btn" class="btn btn-danger">Deny</button>
+        </div>
+    </div>
+
+
+    <script>
+        const chatMessages = document.getElementById('chat-messages');
+        const chatInput = document.getElementById('chat-input');
+        const voiceBtn = document.getElementById('voice-btn');
+        const terminalWindow = document.getElementById('terminal-window');
+        const terminalBody = document.getElementById('terminal-body');
+        const terminalIcon = document.getElementById('terminal-icon');
+        const closeBtn = document.getElementById('close-btn');
+        const aiCursor = document.getElementById('ai-cursor');
+        const confirmationModal = document.getElementById('confirmation-modal');
+        const confirmationCommand = document.getElementById('confirmation-command');
+        const confirmBtn = document.getElementById('confirm-btn');
+        const denyBtn = document.getElementById('deny-btn');
+        const chatWidget = document.getElementById('chat-widget');
+
+        let conversationHistory = [{
+            role: "system",
+            content: `You are an AI assistant that helps a user control their computer. You can understand commands to move the mouse, click, type, open applications, and run terminal commands.
+            When the user gives a command, analyze it and respond with a JSON object containing a list of actions.
+            Valid actions are: 'speak', 'move_mouse', 'click', 'open_app', 'type_in_terminal', 'run_terminal_command'.
+            - 'speak': A friendly message to the user. Always include a speak action.
+            - 'move_mouse': Requires 'x' and 'y' coordinates (as percentages of screen width and height).
+            - 'click': No extra parameters needed. It simulates a click at the cursor's current location.
+            - 'open_app': Requires an 'app_name' (e.g., 'terminal').
+            - 'type_in_terminal': Requires 'text_to_type'.
+            - 'run_terminal_command': Requires 'command'. The user MUST confirm this.
+            
+            Example user request: "Hey, can you open the terminal, type 'hello world', and then tell me you did it?"
+            Your JSON response should be:
+            {
+              "actions": [
+                { "action": "open_app", "app_name": "terminal" },
+                { "action": "type_in_terminal", "text_to_type": "hello world" },
+                { "action": "speak", "message": "I've opened the terminal and typed 'hello world' for you." }
+              ]
+            }
+            
+            Another example: "move the mouse to the top left corner and click the terminal icon"
+            Your JSON response:
+            {
+              "actions": [
+                { "action": "move_mouse", "x": 5, "y": 8 },
+                { "action": "click" },
+                { "action": "speak", "message": "Done. I've clicked the terminal icon." }
+              ]
+            }
+            
+            If a command is unclear, ask for clarification with a 'speak' action.
+            {"actions": [{"action": "speak", "message": "I'm not sure what you mean. Could you clarify?"}]}`
+        }];
+        let isRecording = false;
+        let recognition;
+        let actionQueue = [];
+        let resolveConfirmation;
+        const clickSound = new Audio('click-sound.mp3');
+
+        // --- Voice Recognition ---
+        if ('webkitSpeechRecognition' in window) {
+            recognition = new webkitSpeechRecognition();
+            recognition.continuous = false;
+            recognition.lang = 'en-US';
+            recognition.interimResults = false;
+
+            recognition.onstart = () => {
+                isRecording = true;
+                voiceBtn.classList.add('recording');
+                voiceBtn.innerHTML = '<i class="fas fa-stop-circle"></i>';
+            };
+
+            recognition.onend = () => {
+                isRecording = false;
+                voiceBtn.classList.remove('recording');
+                voiceBtn.innerHTML = '<i class="fas fa-microphone"></i>';
+            };
+
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                chatInput.value = transcript;
+                sendMessage(transcript);
+            };
+
+            recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+            };
+        } else {
+            voiceBtn.style.display = 'none';
+        }
+
+        voiceBtn.addEventListener('click', () => {
+            if (isRecording) {
+                recognition.stop();
+            } else {
+                if(recognition) recognition.start();
+            }
+        });
+        
+        chatInput.addEventListener('keydown', (e) => {
+            if(e.key === 'Enter' && chatInput.value.trim() !== '') {
+                sendMessage(chatInput.value);
+                chatInput.value = '';
+            }
+        });
+
+        function addMessage(text, sender) {
+            const messageEl = document.createElement('div');
+            messageEl.classList.add('chat-message', `${sender}-message`);
+            if (sender === 'ai' && text === '...') {
+                messageEl.classList.add('thinking');
+            }
+            messageEl.textContent = text;
+            chatMessages.appendChild(messageEl);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            return messageEl;
+        }
+
+        async function sendMessage(text) {
+            if (!text) return;
+            addMessage(text, 'user');
+            conversationHistory.push({ role: 'user', content: text });
+            
+            const thinkingMessage = addMessage('...', 'ai');
+
+            try {
+                const completion = await websim.chat.completions.create({
+                    messages: conversationHistory.slice(-10),
+                    json: true,
+                });
+                
+                const response = JSON.parse(completion.content);
+                conversationHistory.push({ role: 'assistant', content: completion.content });
+                
+                thinkingMessage.remove();
+
+                if (response.actions) {
+                    actionQueue = [...response.actions];
+                    processActionQueue();
+                } else {
+                    addMessage("I'm sorry, I couldn't determine an action.", 'ai');
+                }
+
+            } catch(e) {
+                console.error("Error with AI:", e);
+                thinkingMessage.remove();
+                addMessage("I'm having trouble thinking right now. Please try again.", 'ai');
+            }
+        }
+        
+        async function processActionQueue() {
+            if (actionQueue.length === 0) return;
+            
+            const task = actionQueue.shift();
+            await executeAction(task);
+            
+            // Wait a bit before the next action unless it's a speak action
+            const delay = (task.action === 'speak' || actionQueue.length === 0 || actionQueue[0].action === 'speak') ? 100 : 700;
+            setTimeout(processActionQueue, delay);
+        }
+        
+        async function executeAction(task) {
+            console.log("Executing:", task);
+            switch(task.action) {
+                case 'speak':
+                    addMessage(task.message, 'ai');
+                    try {
+                        const result = await websim.textToSpeech({ text: task.message, voice: "en-female" });
+                        const audio = new Audio(result.url);
+                        audio.play();
+                    } catch (e) { console.error("TTS Error:", e); }
+                    break;
+                case 'move_mouse':
+                    const targetX = (task.x / 100) * window.innerWidth;
+                    const targetY = (task.y / 100) * window.innerHeight;
+                    aiCursor.style.left = `${targetX - aiCursor.offsetWidth/2}px`;
+                    aiCursor.style.top = `${targetY - aiCursor.offsetHeight/2}px`;
+                    break;
+                case 'click':
+                    clickSound.play();
+                    const cursorRect = aiCursor.getBoundingClientRect();
+                    const clickedElement = document.elementFromPoint(cursorRect.left + cursorRect.width / 2, cursorRect.top + cursorRect.height / 2);
+                    if (clickedElement) {
+                        clickedElement.click();
+                    }
+                    break;
+                case 'open_app':
+                    if(task.app_name === 'terminal') {
+                        terminalWindow.style.display = 'flex';
+                    }
+                    break;
+                case 'type_in_terminal':
+                    await typeInTerminal(task.text_to_type);
+                    break;
+                case 'run_terminal_command':
+                    const approved = await showConfirmation(task.command);
+                    if (approved) {
+                        executeTerminalCommand(task.command);
+                    } else {
+                        appendToTerminal("\nCommand aborted by user.");
+                        addMessage("Okay, I won't run that command.", 'ai');
+                    }
+                    // create a new prompt line after command execution or abortion
+                    appendToTerminal('\n<div class="prompt"></div><span class="typed-cursor"></span>');
+                    break;
+            }
+        }
+        
+        function typeInTerminal(text) {
+             return new Promise(resolve => {
+                const existingCursor = terminalBody.querySelector('.typed-cursor');
+                if (existingCursor) existingCursor.remove();
+                
+                const lastLine = terminalBody.querySelector('.prompt:last-of-type');
+                let i = 0;
+                function typeChar() {
+                    if (i < text.length) {
+                        lastLine.innerHTML += text.charAt(i);
+                        i++;
+                        terminalBody.scrollTop = terminalBody.scrollHeight;
+                        setTimeout(typeChar, 60);
+                    } else {
+                        lastLine.innerHTML += '<span class="typed-cursor"></span>';
+                        terminalBody.scrollTop = terminalBody.scrollHeight;
+                        resolve();
+                    }
+                }
+                typeChar();
+             });
+        }
+        
+        function executeTerminalCommand(command) {
+            const existingCursor = terminalBody.querySelector('.typed-cursor');
+            if(existingCursor) existingCursor.parentElement.innerHTML = command; // Finalize the typed command
+
+            let output = `\nExecuting: ${command}\n`;
+            if (command.trim() === 'ls') {
+                output += 'drwxr-xr-x  - user staff 128B Apr 18 13:37 Documents\n';
+                output += 'drwxr-xr-x  - user staff  96B Apr 15 10:22 Downloads\n';
+                output += '-rw-r--r--  - user staff 1.2K Apr 12 09:01 readme.md\n';
+            } else if (command.startsWith('echo')) {
+                output += command.substring(5) + '\n';
+            } else {
+                output += `command not found: ${command.split(' ')[0]}\n`;
+            }
+            appendToTerminal(output);
+        }
+
+        function appendToTerminal(htmlContent) {
+            const tempDiv = document.createElement('div');
+            tempDiv.innerHTML = htmlContent;
+            while(tempDiv.firstChild) {
+                terminalBody.appendChild(tempDiv.firstChild);
+            }
+            terminalBody.scrollTop = terminalBody.scrollHeight;
+        }
+
+        function showConfirmation(command) {
+            return new Promise(resolve => {
+                resolveConfirmation = resolve;
+                confirmationCommand.textContent = command;
+                confirmationModal.style.display = 'flex';
+            });
+        }
+        
+        confirmBtn.addEventListener('click', () => {
+            confirmationModal.style.display = 'none';
+            if (resolveConfirmation) resolveConfirmation(true);
+        });
+
+        denyBtn.addEventListener('click', () => {
+            confirmationModal.style.display = 'none';
+            if (resolveConfirmation) resolveConfirmation(false);
+        });
+
+
+        // --- Window Management ---
+        makeDraggable(terminalWindow, document.getElementById('terminal-header'));
+        makeDraggable(chatWidget, document.getElementById('chat-header'));
+
+        closeBtn.addEventListener('click', () => {
+            terminalWindow.style.display = 'none';
+        });
+
+        terminalIcon.addEventListener('click', () => {
+            terminalWindow.style.display = 'flex';
+        });
+
+        function makeDraggable(elmnt, header) {
+            let pos1 = 0, pos2 = 0, pos3 = 0, pos4 = 0;
+            header.onmousedown = dragMouseDown;
+
+            function dragMouseDown(e) {
+                e.preventDefault();
+                pos3 = e.clientX;
+                pos4 = e.clientY;
+                document.onmouseup = closeDragElement;
+                document.onmousemove = elementDrag;
+            }
+
+            function elementDrag(e) {
+                e.preventDefault();
+                pos1 = pos3 - e.clientX;
+                pos2 = pos4 - e.clientY;
+                pos3 = e.clientX;
+                pos4 = e.clientY;
+                elmnt.style.top = (elmnt.offsetTop - pos2) + "px";
+                elmnt.style.left = (elmnt.offsetLeft - pos1) + "px";
+            }
+
+            function closeDragElement() {
+                document.onmouseup = null;
+                document.onmousemove = null;
+            }
+        }
+    </script>
+
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
