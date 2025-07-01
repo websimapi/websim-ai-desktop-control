@@ -382,37 +382,37 @@
 
         let conversationHistory = [{
             role: "system",
-            content: `You are an AI assistant that helps a user control their Linux computer via a Node.js bridge. You can understand commands to move the mouse, click, type, and run terminal commands.
-            When the user gives a command, analyze it and respond with a JSON object containing a list of actions.
+            content: `You are a helpful desktop AI assistant. Your goal is to help the user control their computer.
+            Analyze user requests and respond ONLY with a JSON object containing a list of actions.
             Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command'.
-            - 'speak': A friendly message to the user. Always include a speak action.
-            - 'move_mouse': Requires 'x' and 'y' coordinates (as percentages of screen width and height, e.g., 50 is center).
-            - 'click': No extra parameters needed. It simulates a left click at the cursor's current location.
-            - 'type_text': Requires 'text'. This types the given text into the currently focused window.
-            - 'run_terminal_command': Requires 'command'. The user MUST confirm this. This action will type the command and press Enter.
-            
-            Example user request: "Open the terminal, list the files, and tell me you did it."
-            Your JSON response should be:
+            - 'speak': A friendly message to the user. Always include a speak action to confirm what you've done or to ask for clarification.
+            - 'move_mouse': Requires 'x' and 'y' coordinates as percentages (0-100) of the screen.
+            - 'click': Simulates a left click at the cursor's current location. No extra parameters.
+            - 'type_text': Requires a 'text' parameter. This types the given text.
+            - 'run_terminal_command': Requires a 'command' parameter. The user must confirm this action. The command will be typed into the currently active terminal window and Enter will be pressed.
+
+            Example user request: "Run the command to list files in the terminal and tell me you did it."
+            Your JSON response:
             {
               "actions": [
-                { "action": "open_app", "app_name": "terminal" },
                 { "action": "run_terminal_command", "command": "ls -l" },
-                { "action": "speak", "message": "I've opened the terminal and listed the files for you." }
+                { "action": "speak", "message": "I'm running the command to list the files for you." }
               ]
             }
             
-            Another example: "move the mouse to the download icon and click it"
-            Your JSON response (assuming the icon is at x:10%, y:25%):
+            Example: "Move the mouse to the top left of the screen and click."
+            Your JSON response:
             {
               "actions": [
-                { "action": "move_mouse", "x": 10, "y": 25 },
+                { "action": "move_mouse", "x": 5, "y": 5 },
                 { "action": "click" },
-                { "action": "speak", "message": "Done. I've clicked the download icon." }
+                { "action": "speak", "message": "Done. I've clicked the top left of the screen." }
               ]
             }
 
             If a command is unclear, ask for clarification with a 'speak' action.
-            {"actions": [{"action": "speak", "message": "I'm not sure what you mean. Could you clarify?"}]}`
+            {"actions": [{"action": "speak", "message": "I'm not sure what you mean. Could you clarify?"}]}
+            Keep your spoken messages concise.`
         }];
         let isRecording = false;
         let recognition;
@@ -524,25 +524,39 @@
         }
 
         async function sendMessage(text) {
-            if (!text || !socket.connected) {
-                if(!socket.connected) {
-                    addMessage("Cannot send message. Not connected to the desktop bridge.", 'ai');
-                }
+            if (!text) return;
+            
+            addMessage(text, 'user');
+            conversationHistory.push({ role: "user", content: text });
+            
+            if (!socket.connected) {
+                addMessage("Cannot execute commands. Not connected to the desktop bridge.", 'ai');
                 return;
             };
 
-            addMessage(text, 'user');
-            
             const thinkingMessage = addMessage('...', 'ai');
             
-            // Send command to Node.js server
-            socket.emit('user-command', { command: text });
+            try {
+                const completion = await websim.chat.completions.create({
+                    messages: conversationHistory.slice(-10),
+                    json: true,
+                });
 
-            // The server will handle the AI call and send back actions.
-            // We just need to remove the thinking message when actions arrive.
-            socket.once('ai-actions', () => {
                 thinkingMessage.remove();
-            });
+                const responseJson = JSON.parse(completion.content);
+                conversationHistory.push({ role: "assistant", content: completion.content });
+
+                if (responseJson.actions) {
+                    actionQueue = [...responseJson.actions];
+                    processActionQueue();
+                } else {
+                    addMessage("I received a response, but couldn't determine an action.", 'ai');
+                }
+            } catch (error) {
+                console.error("Error calling AI:", error);
+                thinkingMessage.remove();
+                addMessage("Sorry, I had trouble processing that request. Please try again.", 'ai');
+            }
         }
         
         async function processActionQueue() {
@@ -590,7 +604,7 @@
                 case 'run_terminal_command':
                     const approved = await showConfirmation(task.command);
                     if (approved) {
-                        appendToTerminal(`\n<div class="output executing">Executing: ${task.command}</div>`);
+                        appendToTerminal(`\n<div class="prompt"></div><div class="output executing">Executing: ${task.command}</div>`);
                         // Send to server for execution
                         socket.emit('execute-action', task);
                     } else {
@@ -718,7 +732,6 @@
               "license": "ISC",
               "dependencies": {
                 "express": "^4.19.2",
-                "openai": "^4.38.3",
                 "socket.io": "^4.7.5"
               }
             }, null, 2);
@@ -729,19 +742,18 @@
 
 This Node.js application acts as a bridge between the web-based AI assistant and your local Linux computer, allowing the AI to execute commands to control your mouse, keyboard, and applications using the powerful \`xdotool\` utility.
 
-**Note:** This version has been specifically modified to use \`xdotool\` for maximum reliability on X11-based Linux systems (like MX Linux, Ubuntu, Debian, etc.), avoiding the compilation issues common with other libraries.
+**Note:** This version has been specifically modified to use \`xdotool\` for maximum reliability on X11-based Linux systems (like MX Linux, Ubuntu, Debian, etc.), avoiding the compilation issues common with other libraries. All AI processing is now done in the browser client, so this server does not require an API key.
 
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) (v18 or later recommended)
-- An [OpenAI API Key](https://platform.openai.com/api-keys)
 - A Linux desktop environment running on X11 (this is the default for most distributions).
 
-## Setup & Installation (It's much easier now!)
+## Setup & Installation
 
 1.  **Unzip the Files**: Extract the contents of this .zip file into a new folder on your computer.
 
-2.  **Install System Dependencies**: The bridge now relies on \`xdotool\`. Open a terminal and run the following command to install it.
+2.  **Install System Dependencies**: The bridge relies on \`xdotool\`. Open a terminal and run the following command to install it.
     \`\`\`bash
     sudo apt-get update && sudo apt-get install -y xdotool
     \`\`\`
@@ -751,11 +763,9 @@ This Node.js application acts as a bridge between the web-based AI assistant and
     \`\`\`bash
     npm install
     \`\`\`
-    This will install Express, Socket.io, and the OpenAI library. Notice how much faster and cleaner this is without \`robotjs\`!
+    This will install Express and Socket.io.
 
-4.  **Set API Key**: Open the \`server.js\` file in a text editor. Find the line that says \`const apiKey = "YOUR_OPENAI_API_KEY_HERE";\` and replace the placeholder with your actual OpenAI API key.
-
-5.  **Run the Server**: In your terminal, run the following command to start the bridge server:
+4.  **Run the Server**: In your terminal, run the following command to start the bridge server:
     \`\`\`bash
     npm start
     \`\`\`
@@ -765,9 +775,10 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 
 -   The **Node.js server** runs locally on your machine.
 -   It uses **Socket.io** for real-time communication with the browser client.
--   The server receives commands from the web UI, gets a plan from the OpenAI API, and then uses a built-in Node module (\`child_process\`) to execute **\`xdotool\`** commands.
--   \`xdotool\` directly controls your mouse, keyboard, and windows, carrying out the AI's instructions.
--   Confirmation is still required for running any terminal commands.
+-   The browser client handles all communication with the AI.
+-   When the client wants to perform a desktop action (move mouse, click, type), it sends a specific command to this server.
+-   The server receives the command and uses a built-in Node module (\`child_process\`) to execute **\`xdotool\`** commands, which directly control your mouse, keyboard, and windows.
+-   Confirmation is still required in the browser for running any terminal commands.
 `;
         }
 
@@ -776,7 +787,6 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 const http = require('http');
 const { Server } = require("socket.io");
 const { exec } = require("child_process");
-const OpenAI = require("openai");
 
 // --- CONFIGURATION ---
 const app = express();
@@ -789,75 +799,17 @@ const io = new Server(server, {
 });
 
 const PORT = 3000;
-// IMPORTANT: Replace with your actual OpenAI API Key
-const apiKey = "YOUR_OPENAI_API_KEY_HERE"; 
-const openai = new OpenAI({ apiKey });
 
 // To hold screen dimensions
 let screenWidth = 0;
 let screenHeight = 0;
 
-// --- AI SYSTEM PROMPT ---
-const systemPrompt = \`You are an AI assistant that helps a user control their Linux computer. You understand commands to move the mouse, click, type, and run terminal commands.
-You will receive user commands and must respond ONLY with a JSON object describing the actions to take.
-Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command'.
-- 'speak': A friendly message to the user. Always include one.
-- 'move_mouse': Requires 'x' and 'y' coordinates (0-100% of screen). The server will map this to pixels.
-- 'click': No extra parameters. Clicks the mouse at its current location.
-- 'type_text': Requires 'text'. This will type the given text.
-- 'run_terminal_command': Requires 'command'. The user MUST confirm this on the client-side. The server will type the command and press enter.
-
-Example user request: "Hey, please move the mouse to the center of the screen, click, and then say hello."
-Your JSON response:
-{
-  "actions": [
-    { "action": "move_mouse", "x": 50, "y": 50 },
-    { "action": "click" },
-    { "action": "speak", "message": "Hello there! I've clicked the center of the screen." }
-  ]
-}
-\`;
-
-let conversationHistory = [{ role: "system", content: systemPrompt }];
-
 // --- WEBSOCKETS ---
 io.on('connection', (socket) => {
   console.log('Web client connected:', socket.id);
-  socket.emit('speak', { message: "Desktop bridge connected successfully. I'm ready for your commands." });
 
   socket.on('disconnect', () => {
     console.log('Web client disconnected:', socket.id);
-  });
-
-  socket.on('user-command', async (data) => {
-    console.log('Received command from client:', data.command);
-    
-    conversationHistory.push({ role: "user", content: data.command });
-
-    try {
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4-turbo",
-        messages: conversationHistory.slice(-10), // Keep history short
-        response_format: { type: "json_object" },
-      });
-
-      const responseText = completion.choices[0].message.content;
-      conversationHistory.push({ role: "assistant", content: responseText });
-      
-      const responseJson = JSON.parse(responseText);
-      console.log("AI response:", responseJson);
-      
-      if (responseJson.actions) {
-        // Send the actions back to the client for execution and confirmation
-        socket.emit('ai-actions', responseJson);
-      } else {
-         socket.emit('speak', { message: "I'm sorry, I couldn't determine the right action." });
-      }
-
-    } catch (error) {
-      console.error("Error calling OpenAI:", error);
-      socket.emit('speak', { message: "I'm having trouble connecting to my brain right now." });
-    }
   });
 
   // Listen for client-approved actions to execute locally
@@ -869,59 +821,59 @@ io.on('connection', (socket) => {
 
 // --- ACTION EXECUTION ---
 function executeAction(task, socket) {
-  try {
-    let command;
-    switch(task.action) {
-      case 'move_mouse':
-        const targetX = Math.round((task.x / 100) * screenWidth);
-        const targetY = Math.round((task.y / 100) * screenHeight);
-        command = \`xdotool mousemove \${targetX} \${targetY}\`;
-        break;
-      case 'click':
-        command = "xdotool click 1"; // 1 for left click
-        break;
-      case 'type_text':
-        // A short delay helps ensure the correct window is focused.
-        command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.text}'\`;
-        break;
-      case 'run_terminal_command':
-        // This assumes a terminal window is already open and focused.
-        command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.command}' && xdotool key enter\`;
-        break;
-      // 'speak' action is handled client-side and doesn't require a command
-      default:
-        console.log("Unknown action:", task.action);
-        return;
+    try {
+        let command;
+        switch(task.action) {
+            case 'move_mouse':
+                const targetX = Math.round((task.x / 100) * screenWidth);
+                const targetY = Math.round((task.y / 100) * screenHeight);
+                command = \`xdotool mousemove \${targetX} \${targetY}\`;
+                break;
+            case 'click':
+                command = "xdotool click 1"; // 1 for left click
+                break;
+            case 'type_text':
+                // A short delay helps ensure the correct window is focused.
+                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.text}'\`;
+                break;
+            case 'run_terminal_command':
+                // This assumes a terminal window is already open and focused.
+                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.command}' && xdotool key enter\`;
+                break;
+            // 'speak' action is handled client-side and doesn't require a command
+            default:
+                console.log("Unknown action:", task.action);
+                return;
+        }
+        
+        if(command) {
+            exec(command, (error, stdout, stderr) => {
+                if (task.action === 'run_terminal_command') {
+                    if (error) {
+                        console.error(\`exec error for command '\${command}': \${error.message}\`);
+                        socket.emit('terminal-output', { output: \`Error: \${error.message}\` });
+                        return;
+                    }
+                    if (stderr) {
+                        console.error(\`stderr for command '\${command}': \${stderr}\`);
+                        socket.emit('terminal-output', { output: stderr });
+                        return; // often commands output status to stderr without it being an error
+                    }
+                    socket.emit('terminal-output', { output: stdout || 'Command executed.' });
+                } else {
+                    if (error) {
+                        console.error(\`exec error for command '\${command}': \${error}\`);
+                        return;
+                    }
+                    if (stderr) {
+                        console.error(\`stderr for command '\${command}': \${stderr}\`);
+                    }
+                }
+            });
+        }
+    } catch (e) {
+        console.error("Failed to prepare command for action:", task, e);
     }
-    
-    if(command) {
-        exec(command, (error, stdout, stderr) => {
-            if (task.action === 'run_terminal_command') {
-                if (error) {
-                    console.error(\`exec error for command '\${command}': \${error.message}\`);
-                    socket.emit('terminal-output', { output: \`Error: \${error.message}\` });
-                    return;
-                }
-                if (stderr) {
-                    console.error(\`stderr for command '\${command}': \${stderr}\`);
-                    socket.emit('terminal-output', { output: stderr });
-                    return; // often commands output status to stderr without it being an error
-                }
-                 socket.emit('terminal-output', { output: stdout || 'Command executed.' });
-            } else {
-                 if (error) {
-                    console.error(\`exec error for command '\${command}': \${error}\`);
-                    return;
-                }
-                if (stderr) {
-                    console.error(\`stderr for command '\${command}': \${stderr}\`);
-                }
-            }
-        });
-    }
-  } catch (e) {
-      console.error("Failed to prepare command for action:", task, e);
-  }
 }
 
 // --- SERVER START ---
