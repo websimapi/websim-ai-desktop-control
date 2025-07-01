@@ -363,36 +363,35 @@
 
         let conversationHistory = [{
             role: "system",
-            content: `You are an AI assistant that helps a user control their computer. You can understand commands to move the mouse, click, type, open applications, and run terminal commands.
+            content: `You are an AI assistant that helps a user control their Linux computer via a Node.js bridge. You can understand commands to move the mouse, click, type, and run terminal commands.
             When the user gives a command, analyze it and respond with a JSON object containing a list of actions.
-            Valid actions are: 'speak', 'move_mouse', 'click', 'open_app', 'type_in_terminal', 'run_terminal_command'.
+            Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command'.
             - 'speak': A friendly message to the user. Always include a speak action.
-            - 'move_mouse': Requires 'x' and 'y' coordinates (as percentages of screen width and height).
-            - 'click': No extra parameters needed. It simulates a click at the cursor's current location.
-            - 'open_app': Requires an 'app_name' (e.g., 'terminal').
-            - 'type_in_terminal': Requires 'text_to_type'.
-            - 'run_terminal_command': Requires 'command'. The user MUST confirm this.
+            - 'move_mouse': Requires 'x' and 'y' coordinates (as percentages of screen width and height, e.g., 50 is center).
+            - 'click': No extra parameters needed. It simulates a left click at the cursor's current location.
+            - 'type_text': Requires 'text'. This types the given text into the currently focused window.
+            - 'run_terminal_command': Requires 'command'. The user MUST confirm this. This action will type the command and press Enter.
             
-            Example user request: "Hey, can you open the terminal, type 'hello world', and then tell me you did it?"
+            Example user request: "Open the terminal, list the files, and tell me you did it."
             Your JSON response should be:
             {
               "actions": [
                 { "action": "open_app", "app_name": "terminal" },
-                { "action": "type_in_terminal", "text_to_type": "hello world" },
-                { "action": "speak", "message": "I've opened the terminal and typed 'hello world' for you." }
+                { "action": "run_terminal_command", "command": "ls -l" },
+                { "action": "speak", "message": "I've opened the terminal and listed the files for you." }
               ]
             }
             
-            Another example: "move the mouse to the top left corner and click the terminal icon"
-            Your JSON response:
+            Another example: "move the mouse to the download icon and click it"
+            Your JSON response (assuming the icon is at x:10%, y:25%):
             {
               "actions": [
-                { "action": "move_mouse", "x": 5, "y": 8 },
+                { "action": "move_mouse", "x": 10, "y": 25 },
                 { "action": "click" },
-                { "action": "speak", "message": "Done. I've clicked the terminal icon." }
+                { "action": "speak", "message": "Done. I've clicked the download icon." }
               ]
             }
-            
+
             If a command is unclear, ask for clarification with a 'speak' action.
             {"actions": [{"action": "speak", "message": "I'm not sure what you mean. Could you clarify?"}]}`
         }];
@@ -529,11 +528,6 @@
                     const clickedElement = document.elementFromPoint(cursorRect.left + cursorRect.width / 2, cursorRect.top + cursorRect.height / 2);
                     if (clickedElement) {
                         clickedElement.click();
-                    }
-                    break;
-                case 'open_app':
-                    if(task.app_name === 'terminal') {
-                        terminalWindow.style.display = 'flex';
                     }
                     break;
                 case 'type_in_terminal':
@@ -696,50 +690,39 @@
               "dependencies": {
                 "express": "^4.19.2",
                 "openai": "^4.38.3",
-                "robotjs": "^0.6.0",
                 "socket.io": "^4.7.5"
               }
             }, null, 2);
         }
 
         function getReadmeContent() {
-            return `# AI Desktop Bridge
+            return `# AI Desktop Bridge (Linux Edition)
 
-This Node.js application acts as a bridge between the web-based AI assistant and your local computer, allowing the AI to execute commands to control your mouse, keyboard, and applications.
+This Node.js application acts as a bridge between the web-based AI assistant and your local Linux computer, allowing the AI to execute commands to control your mouse, keyboard, and applications using the powerful \`xdotool\` utility.
+
+**Note:** This version has been specifically modified to use \`xdotool\` for maximum reliability on X11-based Linux systems (like MX Linux, Ubuntu, Debian, etc.), avoiding the compilation issues common with other libraries.
 
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) (v18 or later recommended)
 - An [OpenAI API Key](https://platform.openai.com/api-keys)
+- A Linux desktop environment running on X11 (this is the default for most distributions).
 
-## Setup & Installation
+## Setup & Installation (It's much easier now!)
 
 1.  **Unzip the Files**: Extract the contents of this .zip file into a new folder on your computer.
 
-2.  **Install System Dependencies (VERY IMPORTANT!)**: The \`robotjs\` library used for desktop control requires native system build tools. **You must run this step before \`npm install\`** or the installation will fail.
+2.  **Install System Dependencies**: The bridge now relies on \`xdotool\`. Open a terminal and run the following command to install it.
+    \`\`\`bash
+    sudo apt-get update && sudo apt-get install -y xdotool
+    \`\`\`
+    This one command is all you need for system dependencies. No more build tools or complex libraries!
 
-    -   **Linux (Debian / Ubuntu / MX Linux):**
-        Open your terminal and run the following command to install the required libraries. This is the most common reason for installation failure.
-        \`\`\`bash
-        sudo apt-get update && sudo apt-get install -y build-essential libxtst-dev libpng-dev libxkbfile-dev
-        \`\`\`
-    -   **macOS:**
-        You will need Xcode Command Line Tools. If you don't have them, you can install them by running:
-        \`\`\`bash
-        xcode-select --install
-        \`\`\`
-    -   **Windows:**
-        Open PowerShell as an Administrator and run the following command. This will install the necessary tools, including Python and Visual Studio Build Tools.
-        \`\`\`bash
-        npm install --global --production windows-build-tools
-        \`\`\`
-        You may also need to install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) directly, ensuring "Desktop development with C++" is selected.
-
-3.  **Install Node.js Dependencies**: After installing the system dependencies above, open a terminal in the extracted folder and run:
+3.  **Install Node.js Dependencies**: Open a terminal in the folder where you extracted the files and run:
     \`\`\`bash
     npm install
     \`\`\`
-    This will install all the necessary libraries defined in \`package.json\`, including Express, Socket.io, and RobotJS.
+    This will install Express, Socket.io, and the OpenAI library. Notice how much faster and cleaner this is without \`robotjs\`!
 
 4.  **Set API Key**: Open the \`server.js\` file in a text editor. Find the line that says \`const apiKey = "YOUR_OPENAI_API_KEY_HERE";\` and replace the placeholder with your actual OpenAI API key.
 
@@ -752,13 +735,10 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 ## How It Works
 
 -   The **Node.js server** runs locally on your machine.
--   It uses **Express** to create a web server and **Socket.io** for real-time, two-way communication with the browser client.
--   The **web client** (the page you're on right now) will connect to this local server via WebSockets.
--   When you give a command (by voice or text), the client sends it to the local server.
--   The server forwards the command to the **OpenAI API** to determine the correct actions.
--   The AI responds with a structured list of actions (e.g., move mouse, click, type).
--   The server uses the **RobotJS** library to execute these actions, controlling your actual mouse and keyboard.
--   Confirmation is required for potentially destructive actions like running terminal commands.
+-   It uses **Socket.io** for real-time communication with the browser client.
+-   The server receives commands from the web UI, gets a plan from the OpenAI API, and then uses a built-in Node module (\`child_process\`) to execute **\`xdotool\`** commands.
+-   \`xdotool\` directly controls your mouse, keyboard, and windows, carrying out the AI's instructions.
+-   Confirmation is still required for running any terminal commands.
 `;
         }
 
@@ -766,7 +746,7 @@ This Node.js application acts as a bridge between the web-based AI assistant and
             return `const express = require('express');
 const http = require('http');
 const { Server } = require("socket.io");
-const robot = require("robotjs");
+const { exec } = require("child_process");
 const OpenAI = require("openai");
 
 // --- CONFIGURATION ---
@@ -784,15 +764,19 @@ const PORT = 3000;
 const apiKey = "YOUR_OPENAI_API_KEY_HERE"; 
 const openai = new OpenAI({ apiKey });
 
+// To hold screen dimensions
+let screenWidth = 0;
+let screenHeight = 0;
+
 // --- AI SYSTEM PROMPT ---
-const systemPrompt = \`You are an AI assistant that helps a user control their computer. You can understand commands to move the mouse, click, type, and run terminal commands.
+const systemPrompt = \`You are an AI assistant that helps a user control their Linux computer. You understand commands to move the mouse, click, type, and run terminal commands.
 You will receive user commands and must respond ONLY with a JSON object describing the actions to take.
 Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command'.
 - 'speak': A friendly message to the user. Always include one.
-- 'move_mouse': Requires 'x' and 'y' coordinates (0-100% of screen). RobotJS will handle mapping this to pixels.
+- 'move_mouse': Requires 'x' and 'y' coordinates (0-100% of screen). The server will map this to pixels.
 - 'click': No extra parameters. Clicks the mouse at its current location.
-- 'type_text': Requires 'text_to_type'. This will type the given text.
-- 'run_terminal_command': Requires 'command'. The user MUST confirm this on the client-side.
+- 'type_text': Requires 'text'. This will type the given text.
+- 'run_terminal_command': Requires 'command'. The user MUST confirm this on the client-side. The server will type the command and press enter.
 
 Example user request: "Hey, please move the mouse to the center of the screen, click, and then say hello."
 Your JSON response:
@@ -857,39 +841,72 @@ io.on('connection', (socket) => {
 // --- ACTION EXECUTION ---
 function executeAction(task) {
   try {
+    let command;
     switch(task.action) {
       case 'move_mouse':
-        const screenSize = robot.getScreenSize();
-        const targetX = Math.round((task.x / 100) * screenSize.width);
-        const targetY = Math.round((task.y / 100) * screenSize.height);
-        robot.moveMouse(targetX, targetY);
+        const targetX = Math.round((task.x / 100) * screenWidth);
+        const targetY = Math.round((task.y / 100) * screenHeight);
+        command = \`xdotool mousemove \${targetX} \${targetY}\`;
         break;
       case 'click':
-        robot.mouseClick();
+        command = "xdotool click 1"; // 1 for left click
         break;
       case 'type_text':
-        // The small delay helps ensure the correct window is focused.
-        setTimeout(() => robot.typeString(task.text_to_type), 200);
+        // A short delay helps ensure the correct window is focused.
+        command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.text}'\`;
         break;
       case 'run_terminal_command':
         // This assumes a terminal window is already open and focused.
-        // A more robust solution might use platform-specific scripts.
-        setTimeout(() => {
-            robot.typeString(task.command);
-            robot.keyTap("enter");
-        }, 200);
+        command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.command}' && xdotool key enter\`;
         break;
-      // 'speak' action is handled client-side
+      // 'speak' action is handled client-side and doesn't require a command
+      default:
+        return;
+    }
+    
+    if(command) {
+        exec(command, (error, stdout, stderr) => {
+            if (error) {
+                console.error(\`exec error for command '\${command}': \${error}\`);
+                return;
+            }
+            if (stderr) {
+                console.error(\`stderr for command '\${command}': \${stderr}\`);
+            }
+        });
     }
   } catch (e) {
-      console.error("Failed to execute RobotJS action:", e);
+      console.error("Failed to prepare command for action:", task, e);
   }
 }
 
 // --- SERVER START ---
-server.listen(PORT, () => {
-  console.log(\`AI Desktop Bridge listening on port \${PORT}\`);
-  console.log('Waiting for web client to connect...');
+function startServer() {
+    server.listen(PORT, () => {
+        console.log(\`AI Desktop Bridge listening on port \${PORT}\`);
+        console.log('Waiting for web client to connect...');
+    });
+}
+
+// Get screen dimensions using xdotool before starting the server
+console.log('Detecting screen size...');
+exec('xdotool getdisplaygeometry', (error, stdout, stderr) => {
+    if (error) {
+        console.error("FATAL: Could not get screen size. Is 'xdotool' installed and are you running a graphical session?");
+        console.error(error);
+        process.exit(1);
+    }
+    const parts = stdout.trim().split(' ');
+    if (parts.length === 2) {
+        screenWidth = parseInt(parts[0], 10);
+        screenHeight = parseInt(parts[1], 10);
+        console.log(\`Screen size detected: \${screenWidth}x\${screenHeight}\`);
+        startServer();
+    } else {
+        console.error("FATAL: Unexpected output from 'xdotool getdisplaygeometry'.");
+        console.error("Output was:", stdout);
+        process.exit(1);
+    }
 });`;
         }
     </script>
