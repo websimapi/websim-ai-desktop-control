@@ -716,11 +716,12 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 
 1.  **Unzip the Files**: Extract the contents of this .zip file into a new folder on your computer.
 
-2.  **Install System Dependencies (IMPORTANT!)**: The \`robotjs\` library used for desktop control requires native system build tools. Before running \`npm install\`, you must install these prerequisites for your operating system.
+2.  **Install System Dependencies (VERY IMPORTANT!)**: The \`robotjs\` library used for desktop control requires native system build tools. **You must run this step before \`npm install\`** or the installation will fail.
 
-    -   **Linux (Debian/Ubuntu):**
+    -   **Linux (Debian / Ubuntu / MX Linux):**
+        Open your terminal and run the following command to install the required libraries. This is the most common reason for installation failure.
         \`\`\`bash
-        sudo apt-get install build-essential libxtst-dev libpng-dev
+        sudo apt-get update && sudo apt-get install -y build-essential libxtst-dev libpng-dev libxkbfile-dev
         \`\`\`
     -   **macOS:**
         You will need Xcode Command Line Tools. If you don't have them, you can install them by running:
@@ -734,7 +735,7 @@ This Node.js application acts as a bridge between the web-based AI assistant and
         \`\`\`
         You may also need to install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) directly, ensuring "Desktop development with C++" is selected.
 
-3.  **Install Node.js Dependencies**: Now, open a terminal or command prompt in the extracted folder and run:
+3.  **Install Node.js Dependencies**: After installing the system dependencies above, open a terminal in the extracted folder and run:
     \`\`\`bash
     npm install
     \`\`\`
