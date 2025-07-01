@@ -61,6 +61,11 @@
             top: 30px;
             left: 30px;
         }
+
+        #bridge-icon {
+            top: 30px;
+            left: 130px;
+        }
         
         #ai-cursor {
             position: absolute;
@@ -299,6 +304,11 @@
             <span>Terminal</span>
         </div>
 
+        <div id="bridge-icon" class="desktop-icon">
+            <img src="bridge-icon.png" alt="Bridge App">
+            <span>Download Bridge</span>
+        </div>
+
         <div id="terminal-window">
             <div id="terminal-header">
                 <span id="terminal-header-title">/bin/bash</span>
@@ -334,6 +344,7 @@
     </div>
 
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script>
         const chatMessages = document.getElementById('chat-messages');
         const chatInput = document.getElementById('chat-input');
@@ -348,6 +359,7 @@
         const confirmBtn = document.getElementById('confirm-btn');
         const denyBtn = document.getElementById('deny-btn');
         const chatWidget = document.getElementById('chat-widget');
+        const bridgeIcon = document.getElementById('bridge-icon');
 
         let conversationHistory = [{
             role: "system",
@@ -436,6 +448,8 @@
                 chatInput.value = '';
             }
         });
+
+        bridgeIcon.addEventListener('click', downloadBridgeApp);
 
         function addMessage(text, sender) {
             const messageEl = document.createElement('div');
@@ -646,9 +660,221 @@
                 document.onmousemove = null;
             }
         }
+
+        function downloadBridgeApp() {
+            const zip = new JSZip();
+            const folder = zip.folder("ai-desktop-bridge");
+
+            folder.file("package.json", getPackageJsonContent());
+            folder.file("README.md", getReadmeContent());
+            folder.file("server.js", getServerJsContent());
+
+            zip.generateAsync({type:"blob"}).then(function(content) {
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = "ai-desktop-bridge.zip";
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(link.href);
+            });
+        }
+
+        function getPackageJsonContent() {
+            return JSON.stringify({
+              "name": "ai-desktop-bridge",
+              "version": "1.0.0",
+              "description": "Node.js server to bridge the web UI with local desktop control.",
+              "main": "server.js",
+              "scripts": {
+                "start": "node server.js",
+                "test": "echo \"Error: no test specified\" && exit 1"
+              },
+              "keywords": ["ai", "desktop", "automation"],
+              "author": "",
+              "license": "ISC",
+              "dependencies": {
+                "express": "^4.19.2",
+                "openai": "^4.38.3",
+                "robotjs": "^0.6.0",
+                "socket.io": "^4.7.5"
+              }
+            }, null, 2);
+        }
+
+        function getReadmeContent() {
+            return `# AI Desktop Bridge
+
+This Node.js application acts as a bridge between the web-based AI assistant and your local computer, allowing the AI to execute commands to control your mouse, keyboard, and applications.
+
+## Prerequisites
+
+- [Node.js](https://nodejs.org/) (v18 or later recommended)
+- An [OpenAI API Key](https://platform.openai.com/api-keys)
+
+## Setup & Installation
+
+1.  **Unzip the Files**: Extract the contents of this .zip file into a new folder on your computer.
+
+2.  **Install Dependencies**: Open a terminal or command prompt, navigate into the extracted folder, and run:
+    \`\`\`bash
+    npm install
+    \`\`\`
+    This will install all the necessary libraries defined in \`package.json\`, including Express, Socket.io, and RobotJS.
+
+3.  **Set API Key**: Open the \`server.js\` file in a text editor. Find the line that says \`const apiKey = "YOUR_OPENAI_API_KEY_HERE";\` and replace the placeholder with your actual OpenAI API key.
+
+4.  **Run the Server**: In your terminal, run the following command to start the bridge server:
+    \`\`\`bash
+    npm start
+    \`\`\`
+    If successful, you will see a message like "AI Desktop Bridge listening on port 3000".
+
+## How It Works
+
+-   The **Node.js server** runs locally on your machine.
+-   It uses **Express** to create a web server and **Socket.io** for real-time, two-way communication with the browser client.
+-   The **web client** (the page you're on right now) will connect to this local server via WebSockets.
+-   When you give a command (by voice or text), the client sends it to the local server.
+-   The server forwards the command to the **OpenAI API** to determine the correct actions.
+-   The AI responds with a structured list of actions (e.g., move mouse, click, type).
+-   The server uses the **RobotJS** library to execute these actions, controlling your actual mouse and keyboard.
+-   Confirmation is required for potentially destructive actions like running terminal commands.
+`;
+        }
+
+        function getServerJsContent() {
+            return `const express = require('express');
+const http = require('http');
+const { Server } = require("socket.io");
+const robot = require("robotjs");
+const OpenAI = require("openai");
+
+// --- CONFIGURATION ---
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: {
+    origin: "*", // In production, restrict this to your web client's domain
+    methods: ["GET", "POST"]
+  }
+});
+
+const PORT = 3000;
+// IMPORTANT: Replace with your actual OpenAI API Key
+const apiKey = "YOUR_OPENAI_API_KEY_HERE"; 
+const openai = new OpenAI({ apiKey });
+
+// --- AI SYSTEM PROMPT ---
+const systemPrompt = \`You are an AI assistant that helps a user control their computer. You can understand commands to move the mouse, click, type, and run terminal commands.
+You will receive user commands and must respond ONLY with a JSON object describing the actions to take.
+Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command'.
+- 'speak': A friendly message to the user. Always include one.
+- 'move_mouse': Requires 'x' and 'y' coordinates (0-100% of screen). RobotJS will handle mapping this to pixels.
+- 'click': No extra parameters. Clicks the mouse at its current location.
+- 'type_text': Requires 'text_to_type'. This will type the given text.
+- 'run_terminal_command': Requires 'command'. The user MUST confirm this on the client-side.
+
+Example user request: "Hey, please move the mouse to the center of the screen, click, and then say hello."
+Your JSON response:
+{
+  "actions": [
+    { "action": "move_mouse", "x": 50, "y": 50 },
+    { "action": "click" },
+    { "action": "speak", "message": "Hello there! I've clicked the center of the screen." }
+  ]
+}
+\`;
+
+let conversationHistory = [{ role: "system", content: systemPrompt }];
+
+// --- WEBSOCKETS ---
+io.on('connection', (socket) => {
+  console.log('Web client connected:', socket.id);
+  socket.emit('speak', { message: "Desktop bridge connected successfully. I'm ready for your commands." });
+
+  socket.on('disconnect', () => {
+    console.log('Web client disconnected:', socket.id);
+  });
+
+  socket.on('user-command', async (data) => {
+    console.log('Received command from client:', data.command);
+    
+    conversationHistory.push({ role: "user", content: data.command });
+
+    try {
+      const completion = await openai.chat.completions.create({
+        model: "gpt-4-turbo",
+        messages: conversationHistory.slice(-10), // Keep history short
+        response_format: { type: "json_object" },
+      });
+
+      const responseText = completion.choices[0].message.content;
+      conversationHistory.push({ role: "assistant", content: responseText });
+      
+      const responseJson = JSON.parse(responseText);
+      console.log("AI response:", responseJson);
+      
+      if (responseJson.actions) {
+        // Send the actions back to the client for execution and confirmation
+        socket.emit('ai-actions', responseJson);
+      } else {
+         socket.emit('speak', { message: "I'm sorry, I couldn't determine the right action." });
+      }
+
+    } catch (error) {
+      console.error("Error calling OpenAI:", error);
+      socket.emit('speak', { message: "I'm having trouble connecting to my brain right now." });
+    }
+  });
+
+  // Listen for client-approved actions to execute locally
+  socket.on('execute-action', (task) => {
+    console.log('Executing action:', task);
+    executeAction(task);
+  });
+});
+
+// --- ACTION EXECUTION ---
+function executeAction(task) {
+  try {
+    switch(task.action) {
+      case 'move_mouse':
+        const screenSize = robot.getScreenSize();
+        const targetX = Math.round((task.x / 100) * screenSize.width);
+        const targetY = Math.round((task.y / 100) * screenSize.height);
+        robot.moveMouse(targetX, targetY);
+        break;
+      case 'click':
+        robot.mouseClick();
+        break;
+      case 'type_text':
+        // The small delay helps ensure the correct window is focused.
+        setTimeout(() => robot.typeString(task.text_to_type), 200);
+        break;
+      case 'run_terminal_command':
+        // This assumes a terminal window is already open and focused.
+        // A more robust solution might use platform-specific scripts.
+        setTimeout(() => {
+            robot.typeString(task.command);
+            robot.keyTap("enter");
+        }, 200);
+        break;
+      // 'speak' action is handled client-side
+    }
+  } catch (e) {
+      console.error("Failed to execute RobotJS action:", e);
+  }
+}
+
+// --- SERVER START ---
+server.listen(PORT, () => {
+  console.log(\`AI Desktop Bridge listening on port \${PORT}\`);
+  console.log('Waiting for web client to connect...');
+});`;
+        }
     </script>
 
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
-
