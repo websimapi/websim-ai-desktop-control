@@ -292,6 +292,21 @@
             margin-bottom: 20px;
             color: var(--terminal-text);
         }
+
+        #connection-status {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            padding: 5px 10px;
+            background-color: rgba(255, 0, 0, 0.5);
+            border-radius: 5px;
+            font-size: 0.9em;
+            transition: background-color 0.5s;
+        }
+
+        #connection-status.connected {
+            background-color: rgba(0, 255, 0, 0.5);
+        }
     </style>
 </head>
 <body>
@@ -315,7 +330,8 @@
                 <div id="close-btn" class="header-btn"></div>
             </div>
             <div id="terminal-body">
-                <div class="prompt"></div><span class="typed-cursor"></span>
+                <div class="output">Welcome to the AI-controlled terminal. Terminal output from the local machine will appear here.</div>
+                <div class="prompt-line"><span class="prompt"></span><span class="typed-cursor"></span></div>
             </div>
         </div>
     </div>
@@ -342,8 +358,10 @@
             <button id="deny-btn" class="btn btn-danger">Deny</button>
         </div>
     </div>
+    
+    <div id="connection-status">Disconnected</div>
 
-
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script>
         const chatMessages = document.getElementById('chat-messages');
@@ -360,6 +378,7 @@
         const denyBtn = document.getElementById('deny-btn');
         const chatWidget = document.getElementById('chat-widget');
         const bridgeIcon = document.getElementById('bridge-icon');
+        const connectionStatus = document.getElementById('connection-status');
 
         let conversationHistory = [{
             role: "system",
@@ -400,6 +419,48 @@
         let actionQueue = [];
         let resolveConfirmation;
         const clickSound = new Audio('click-sound.mp3');
+
+        // --- Socket.IO Connection ---
+        const socket = io("http://localhost:3000", {
+            reconnectionAttempts: 5
+        });
+
+        socket.on('connect', () => {
+            console.log('Connected to desktop bridge server.');
+            connectionStatus.textContent = 'Connected';
+            connectionStatus.classList.add('connected');
+        });
+
+        socket.on('disconnect', () => {
+            console.log('Disconnected from desktop bridge server.');
+            connectionStatus.textContent = 'Disconnected';
+            connectionStatus.classList.remove('connected');
+            addMessage("Connection to the desktop bridge has been lost. Please ensure the server is running and refresh the page.", 'ai');
+        });
+        
+        socket.on('connect_error', (err) => {
+            console.error('Connection failed:', err.message);
+            connectionStatus.textContent = 'Connection Failed';
+            addMessage("Could not connect to the desktop bridge. Is the local server running? You can download it by clicking the 'Download Bridge' icon.", 'ai');
+        });
+
+        socket.on('speak', (data) => {
+            addMessage(data.message, 'ai');
+            speak(data.message);
+        });
+
+        socket.on('ai-actions', (data) => {
+            if (data.actions) {
+                actionQueue = [...data.actions];
+                processActionQueue();
+            } else {
+                addMessage("I received a response, but couldn't determine an action.", 'ai');
+            }
+        });
+
+        socket.on('terminal-output', (data) => {
+             appendToTerminal(`\n${data.output}<div class="prompt-line"><span class="prompt"></span><span class="typed-cursor"></span></div>`);
+        });
 
         // --- Voice Recognition ---
         if ('webkitSpeechRecognition' in window) {
@@ -463,35 +524,25 @@
         }
 
         async function sendMessage(text) {
-            if (!text) return;
+            if (!text || !socket.connected) {
+                if(!socket.connected) {
+                    addMessage("Cannot send message. Not connected to the desktop bridge.", 'ai');
+                }
+                return;
+            };
+
             addMessage(text, 'user');
-            conversationHistory.push({ role: 'user', content: text });
             
             const thinkingMessage = addMessage('...', 'ai');
+            
+            // Send command to Node.js server
+            socket.emit('user-command', { command: text });
 
-            try {
-                const completion = await websim.chat.completions.create({
-                    messages: conversationHistory.slice(-10),
-                    json: true,
-                });
-                
-                const response = JSON.parse(completion.content);
-                conversationHistory.push({ role: 'assistant', content: completion.content });
-                
+            // The server will handle the AI call and send back actions.
+            // We just need to remove the thinking message when actions arrive.
+            socket.once('ai-actions', () => {
                 thinkingMessage.remove();
-
-                if (response.actions) {
-                    actionQueue = [...response.actions];
-                    processActionQueue();
-                } else {
-                    addMessage("I'm sorry, I couldn't determine an action.", 'ai');
-                }
-
-            } catch(e) {
-                console.error("Error with AI:", e);
-                thinkingMessage.remove();
-                addMessage("I'm having trouble thinking right now. Please try again.", 'ai');
-            }
+            });
         }
         
         async function processActionQueue() {
@@ -510,86 +561,64 @@
             switch(task.action) {
                 case 'speak':
                     addMessage(task.message, 'ai');
-                    try {
-                        const result = await websim.textToSpeech({ text: task.message, voice: "en-female" });
-                        const audio = new Audio(result.url);
-                        audio.play();
-                    } catch (e) { console.error("TTS Error:", e); }
+                    await speak(task.message);
                     break;
                 case 'move_mouse':
+                    // Visually update cursor on client
                     const targetX = (task.x / 100) * window.innerWidth;
                     const targetY = (task.y / 100) * window.innerHeight;
                     aiCursor.style.left = `${targetX - aiCursor.offsetWidth/2}px`;
                     aiCursor.style.top = `${targetY - aiCursor.offsetHeight/2}px`;
+                    // Send to server to execute real move
+                    socket.emit('execute-action', task);
                     break;
                 case 'click':
                     clickSound.play();
+                    // Send to server to execute real click
+                    socket.emit('execute-action', task);
+                    // We can simulate the click for any in-browser elements as well
                     const cursorRect = aiCursor.getBoundingClientRect();
                     const clickedElement = document.elementFromPoint(cursorRect.left + cursorRect.width / 2, cursorRect.top + cursorRect.height / 2);
-                    if (clickedElement) {
+                    if (clickedElement && !clickedElement.closest('#desktop')) {
                         clickedElement.click();
                     }
                     break;
-                case 'type_in_terminal':
-                    await typeInTerminal(task.text_to_type);
+                case 'type_text':
+                    // Send to server for execution
+                    socket.emit('execute-action', task);
                     break;
                 case 'run_terminal_command':
                     const approved = await showConfirmation(task.command);
                     if (approved) {
-                        executeTerminalCommand(task.command);
+                        appendToTerminal(`\n<div class="output executing">Executing: ${task.command}</div>`);
+                        // Send to server for execution
+                        socket.emit('execute-action', task);
                     } else {
-                        appendToTerminal("\nCommand aborted by user.");
+                        appendToTerminal(`\nCommand aborted by user.\n<div class="prompt-line"><span class="prompt"></span><span class="typed-cursor"></span></div>`);
                         addMessage("Okay, I won't run that command.", 'ai');
+                        await speak("Okay, I won't run that command.");
                     }
-                    // create a new prompt line after command execution or abortion
-                    appendToTerminal('\n<div class="prompt"></div><span class="typed-cursor"></span>');
                     break;
             }
         }
-        
-        function typeInTerminal(text) {
-             return new Promise(resolve => {
-                const existingCursor = terminalBody.querySelector('.typed-cursor');
-                if (existingCursor) existingCursor.remove();
-                
-                const lastLine = terminalBody.querySelector('.prompt:last-of-type');
-                let i = 0;
-                function typeChar() {
-                    if (i < text.length) {
-                        lastLine.innerHTML += text.charAt(i);
-                        i++;
-                        terminalBody.scrollTop = terminalBody.scrollHeight;
-                        setTimeout(typeChar, 60);
-                    } else {
-                        lastLine.innerHTML += '<span class="typed-cursor"></span>';
-                        terminalBody.scrollTop = terminalBody.scrollHeight;
-                        resolve();
-                    }
-                }
-                typeChar();
-             });
+
+        async function speak(text) {
+             try {
+                const result = await websim.textToSpeech({ text: text, voice: "en-female" });
+                const audio = new Audio(result.url);
+                audio.play();
+            } catch (e) { console.error("TTS Error:", e); }
         }
         
-        function executeTerminalCommand(command) {
-            const existingCursor = terminalBody.querySelector('.typed-cursor');
-            if(existingCursor) existingCursor.parentElement.innerHTML = command; // Finalize the typed command
-
-            let output = `\nExecuting: ${command}\n`;
-            if (command.trim() === 'ls') {
-                output += 'drwxr-xr-x  - user staff 128B Apr 18 13:37 Documents\n';
-                output += 'drwxr-xr-x  - user staff  96B Apr 15 10:22 Downloads\n';
-                output += '-rw-r--r--  - user staff 1.2K Apr 12 09:01 readme.md\n';
-            } else if (command.startsWith('echo')) {
-                output += command.substring(5) + '\n';
-            } else {
-                output += `command not found: ${command.split(' ')[0]}\n`;
-            }
-            appendToTerminal(output);
-        }
-
         function appendToTerminal(htmlContent) {
+            // Remove the old prompt line before adding new content
+            const oldPrompt = terminalBody.querySelector('.prompt-line');
+            if (oldPrompt) oldPrompt.remove();
+
             const tempDiv = document.createElement('div');
+            // Using innerHTML to correctly parse potential HTML tags in the content
             tempDiv.innerHTML = htmlContent;
+            
             while(tempDiv.firstChild) {
                 terminalBody.appendChild(tempDiv.firstChild);
             }
@@ -834,12 +863,12 @@ io.on('connection', (socket) => {
   // Listen for client-approved actions to execute locally
   socket.on('execute-action', (task) => {
     console.log('Executing action:', task);
-    executeAction(task);
+    executeAction(task, socket);
   });
 });
 
 // --- ACTION EXECUTION ---
-function executeAction(task) {
+function executeAction(task, socket) {
   try {
     let command;
     switch(task.action) {
@@ -861,17 +890,32 @@ function executeAction(task) {
         break;
       // 'speak' action is handled client-side and doesn't require a command
       default:
+        console.log("Unknown action:", task.action);
         return;
     }
     
     if(command) {
         exec(command, (error, stdout, stderr) => {
-            if (error) {
-                console.error(\`exec error for command '\${command}': \${error}\`);
-                return;
-            }
-            if (stderr) {
-                console.error(\`stderr for command '\${command}': \${stderr}\`);
+            if (task.action === 'run_terminal_command') {
+                if (error) {
+                    console.error(\`exec error for command '\${command}': \${error.message}\`);
+                    socket.emit('terminal-output', { output: \`Error: \${error.message}\` });
+                    return;
+                }
+                if (stderr) {
+                    console.error(\`stderr for command '\${command}': \${stderr}\`);
+                    socket.emit('terminal-output', { output: stderr });
+                    return; // often commands output status to stderr without it being an error
+                }
+                 socket.emit('terminal-output', { output: stdout || 'Command executed.' });
+            } else {
+                 if (error) {
+                    console.error(\`exec error for command '\${command}': \${error}\`);
+                    return;
+                }
+                if (stderr) {
+                    console.error(\`stderr for command '\${command}': \${stderr}\`);
+                }
             }
         });
     }
