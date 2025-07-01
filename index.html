@@ -716,15 +716,33 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 
 1.  **Unzip the Files**: Extract the contents of this .zip file into a new folder on your computer.
 
-2.  **Install Dependencies**: Open a terminal or command prompt, navigate into the extracted folder, and run:
+2.  **Install System Dependencies (IMPORTANT!)**: The \`robotjs\` library used for desktop control requires native system build tools. Before running \`npm install\`, you must install these prerequisites for your operating system.
+
+    -   **Linux (Debian/Ubuntu):**
+        \`\`\`bash
+        sudo apt-get install build-essential libxtst-dev libpng-dev
+        \`\`\`
+    -   **macOS:**
+        You will need Xcode Command Line Tools. If you don't have them, you can install them by running:
+        \`\`\`bash
+        xcode-select --install
+        \`\`\`
+    -   **Windows:**
+        Open PowerShell as an Administrator and run the following command. This will install the necessary tools, including Python and Visual Studio Build Tools.
+        \`\`\`bash
+        npm install --global --production windows-build-tools
+        \`\`\`
+        You may also need to install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) directly, ensuring "Desktop development with C++" is selected.
+
+3.  **Install Node.js Dependencies**: Now, open a terminal or command prompt in the extracted folder and run:
     \`\`\`bash
     npm install
     \`\`\`
     This will install all the necessary libraries defined in \`package.json\`, including Express, Socket.io, and RobotJS.
 
-3.  **Set API Key**: Open the \`server.js\` file in a text editor. Find the line that says \`const apiKey = "YOUR_OPENAI_API_KEY_HERE";\` and replace the placeholder with your actual OpenAI API key.
+4.  **Set API Key**: Open the \`server.js\` file in a text editor. Find the line that says \`const apiKey = "YOUR_OPENAI_API_KEY_HERE";\` and replace the placeholder with your actual OpenAI API key.
 
-4.  **Run the Server**: In your terminal, run the following command to start the bridge server:
+5.  **Run the Server**: In your terminal, run the following command to start the bridge server:
     \`\`\`bash
     npm start
     \`\`\`
