@@ -33,6 +33,45 @@
             overflow: hidden;
         }
 
+        #desktop-preview {
+            position: fixed;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 300px;
+            height: 200px;
+            background-color: rgba(0, 0, 0, 0.8);
+            border: 2px solid var(--primary-glow);
+            border-radius: 10px;
+            overflow: hidden;
+            z-index: 1000;
+            display: none;
+        }
+
+        #desktop-preview img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        #desktop-preview-toggle {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            background-color: var(--primary-glow);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            padding: 8px 12px;
+            cursor: pointer;
+            z-index: 1001;
+            font-size: 12px;
+        }
+
+        #desktop-preview-toggle:hover {
+            background-color: var(--secondary-glow);
+        }
+
         .desktop-icon {
             position: absolute;
             text-align: center;
@@ -313,6 +352,11 @@
 
     <div id="desktop">
         <div id="ai-cursor"></div>
+        
+        <button id="desktop-preview-toggle">Show Desktop Preview</button>
+        <div id="desktop-preview">
+            <img id="desktop-screenshot" alt="Desktop Screenshot">
+        </div>
 
         <div id="terminal-icon" class="desktop-icon">
             <img src="terminal-icon.png" alt="Terminal">
@@ -379,18 +423,20 @@
         const chatWidget = document.getElementById('chat-widget');
         const bridgeIcon = document.getElementById('bridge-icon');
         const connectionStatus = document.getElementById('connection-status');
+        const desktopPreview = document.getElementById('desktop-preview');
+        const desktopScreenshot = document.getElementById('desktop-screenshot');
+        const desktopPreviewToggle = document.getElementById('desktop-preview-toggle');
 
         let conversationHistory = [{
             role: "system",
             content: `You are a helpful desktop AI assistant. Your goal is to help the user control their computer.
             Analyze user requests and respond ONLY with a JSON object containing a list of actions.
-            Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command', 'capture_screen'.
+            Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command'.
             - 'speak': A friendly message to the user. Always include a speak action to confirm what you've done or to ask for clarification.
             - 'move_mouse': Requires 'x' and 'y' coordinates as percentages (0-100) of the screen.
             - 'click': Simulates a left click at the cursor's current location. No extra parameters.
             - 'type_text': Requires a 'text' parameter. This types the given text.
             - 'run_terminal_command': Requires a 'command' parameter. The user must confirm this action. The command will be typed into the currently active terminal window and Enter will be pressed.
-            - 'capture_screen': Captures the current desktop screen. The server will send the image to the client to be displayed.
 
             Example user request: "Run the command to list files in the terminal and tell me you did it."
             Your JSON response:
@@ -401,18 +447,21 @@
               ]
             }
             
-            Example: "Show me what's on the desktop."
+            Example: "Move the mouse to the top left of the screen and click."
             Your JSON response:
             {
               "actions": [
-                { "action": "speak", "message": "Here is a screenshot of your desktop." },
-                { "action": "capture_screen" }
+                { "action": "move_mouse", "x": 5, "y": 5 },
+                { "action": "click" },
+                { "action": "speak", "message": "Done. I've clicked the top left of the screen." }
               ]
             }
 
             If a command is unclear, ask for clarification with a 'speak' action.
             {"actions": [{"action": "speak", "message": "I'm not sure what you mean. Could you clarify?"}]}
-            Keep your spoken messages concise.`
+            Keep your spoken messages concise.
+
+            I can see your desktop through screenshots that are updated regularly. This helps me understand the context of your requests.`
         }];
         let isRecording = false;
         let recognition;
@@ -462,19 +511,21 @@
              appendToTerminal(`\n${data.output}<div class="prompt-line"><span class="prompt"></span><span class="typed-cursor"></span></div>`);
         });
 
-        socket.on('screenshot-taken', (data) => {
-            const img = document.createElement('img');
-            img.src = data.image;
-            img.style.width = '100%';
-            img.style.borderRadius = '5px';
-            img.style.marginTop = '5px';
+        socket.on('desktop-screenshot', (data) => {
+            desktopScreenshot.src = data.image;
+            // Store the latest screenshot for AI analysis if needed
+            window.latestDesktopScreenshot = data.image;
+        });
 
-            const messageEl = document.createElement('div');
-            messageEl.classList.add('chat-message', 'ai-message');
-            messageEl.appendChild(img);
-
-            chatMessages.appendChild(messageEl);
-            chatMessages.scrollTop = chatMessages.scrollHeight;
+        // --- Desktop Preview Toggle ---
+        desktopPreviewToggle.addEventListener('click', () => {
+            if (desktopPreview.style.display === 'none' || !desktopPreview.style.display) {
+                desktopPreview.style.display = 'block';
+                desktopPreviewToggle.textContent = 'Hide Desktop Preview';
+            } else {
+                desktopPreview.style.display = 'none';
+                desktopPreviewToggle.textContent = 'Show Desktop Preview';
+            }
         });
 
         // --- Voice Recognition ---
@@ -628,9 +679,6 @@
                         await speak("Okay, I won't run that command.");
                     }
                     break;
-                case 'capture_screen':
-                     socket.emit('execute-action', task);
-                     break;
             }
         }
 
@@ -771,11 +819,11 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 
 1.  **Unzip the Files**: Extract the contents of this .zip file into a new folder on your computer.
 
-2.  **Install System Dependencies**: The bridge relies on \`xdotool\` for control and \`scrot\` for screenshots. Open a terminal and run the following command to install them.
+2.  **Install System Dependencies**: The bridge relies on \`xdotool\` and \`scrot\` for desktop control and screenshot capture. Open a terminal and run the following commands:
     \`\`\`bash
     sudo apt-get update && sudo apt-get install -y xdotool scrot
     \`\`\`
-    This one command is all you need for system dependencies. No more build tools or complex libraries!
+    These commands install all necessary system dependencies. No complex build tools required!
 
 3.  **Install Node.js Dependencies**: Open a terminal in the folder where you extracted the files and run:
     \`\`\`bash
@@ -793,10 +841,20 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 
 -   The **Node.js server** runs locally on your machine.
 -   It uses **Socket.io** for real-time communication with the browser client.
+-   The server captures desktop screenshots every 2 seconds and sends them to the browser client so the AI can see what's on screen.
 -   The browser client handles all communication with the AI.
 -   When the client wants to perform a desktop action (move mouse, click, type), it sends a specific command to this server.
 -   The server receives the command and uses a built-in Node module (\`child_process\`) to execute **\`xdotool\`** commands, which directly control your mouse, keyboard, and windows.
+-   Screenshots are captured using \`scrot\` for optimal performance.
 -   Confirmation is still required in the browser for running any terminal commands.
+
+## Features
+
+- **Real-time desktop screenshots**: The AI can see your desktop and understand context
+- **Mouse and keyboard control**: Move cursor, click, and type text
+- **Terminal command execution**: Run commands with user confirmation
+- **Cross-platform compatibility**: Works on most X11-based Linux distributions
+- **No API keys required**: All AI processing happens in the browser
 `;
         }
 
@@ -824,12 +882,22 @@ const PORT = 3000;
 let screenWidth = 0;
 let screenHeight = 0;
 
+// Screenshot functionality
+let screenshotInterval;
+
 // --- WEBSOCKETS ---
 io.on('connection', (socket) => {
   console.log('Web client connected:', socket.id);
 
+  // Start sending periodic screenshots
+  startScreenshotCapture(socket);
+
   socket.on('disconnect', () => {
     console.log('Web client disconnected:', socket.id);
+    // Stop screenshot capture for this client
+    if (screenshotInterval) {
+      clearInterval(screenshotInterval);
+    }
   });
 
   // Listen for client-approved actions to execute locally
@@ -837,10 +905,59 @@ io.on('connection', (socket) => {
     console.log('Executing action:', task);
     executeAction(task, socket);
   });
+
+  // Handle screenshot requests
+  socket.on('request-screenshot', () => {
+    captureAndSendScreenshot(socket);
+  });
 });
 
+// --- SCREENSHOT FUNCTIONALITY ---
+function startScreenshotCapture(socket) {
+  // Send initial screenshot
+  captureAndSendScreenshot(socket);
+  
+  // Send screenshot every 2 seconds
+  screenshotInterval = setInterval(() => {
+    captureAndSendScreenshot(socket);
+  }, 2000);
+}
+
+function captureAndSendScreenshot(socket) {
+  const screenshotPath = path.join(__dirname, 'temp_screenshot.png');
+  
+  // Use scrot to capture screenshot (install with: sudo apt-get install scrot)
+  // Fallback to ImageMagick's import if scrot is not available
+  const command = \`scrot '\${screenshotPath}' 2>/dev/null || import -window root '\${screenshotPath}'\`;
+  
+  exec(command, (error, stdout, stderr) => {
+    if (error) {
+      console.error('Screenshot capture failed:', error.message);
+      return;
+    }
+    
+    // Read the screenshot file and send as base64
+    try {
+      const imageBuffer = fs.readFileSync(screenshotPath);
+      const base64Image = imageBuffer.toString('base64');
+      
+      socket.emit('desktop-screenshot', {
+        image: \`data:image/png;base64,\${base64Image}\`,
+        width: screenWidth,
+        height: screenHeight,
+        timestamp: Date.now()
+      });
+      
+      // Clean up temporary file
+      fs.unlinkSync(screenshotPath);
+    } catch (readError) {
+      console.error('Failed to read screenshot:', readError.message);
+    }
+  });
+}
+
 // --- ACTION EXECUTION ---
-async function executeAction(task, socket) {
+function executeAction(task, socket) {
     try {
         let command;
         switch(task.action) {
@@ -858,33 +975,9 @@ async function executeAction(task, socket) {
                 break;
             case 'run_terminal_command':
                 // This assumes a terminal window is already open and focused.
-                // FIX: 'Return' is the correct key name for the Enter key in xdotool.
+                // Fixed: Use 'Return' instead of 'enter' for xdotool
                 command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.command}' && xdotool key Return\`;
                 break;
-            case 'capture_screen':
-                const screenshotPath = path.join(__dirname, 'desktop_capture.png');
-                // Use scrot to take a screenshot. -o overwrites, -q for quality.
-                exec(\`scrot -o -q 100 \${screenshotPath}\`, (error, stdout, stderr) => {
-                    if (error) {
-                        console.error('Screenshot failed:', error);
-                        return;
-                    }
-                    // Read the file and send it to the client as a base64 data URL
-                    fs.readFile(screenshotPath, (err, data) => {
-                        if(err) {
-                            console.error('Could not read screenshot file:', err);
-                            return;
-                        }
-                        const base64Image = 'data:image/png;base64,' + data.toString('base64');
-                        socket.emit('screenshot-taken', { image: base64Image });
-                        
-                        // Clean up the screenshot file
-                        fs.unlink(screenshotPath, (unlinkErr) => {
-                            if(unlinkErr) console.error('Could not delete screenshot file:', unlinkErr);
-                        });
-                    });
-                });
-                return; // Return early as this action is async and has no direct shell command to run in the final exec block
             // 'speak' action is handled client-side and doesn't require a command
             default:
                 console.log("Unknown action:", task.action);
@@ -900,8 +993,9 @@ async function executeAction(task, socket) {
                         return;
                     }
                     if (stderr) {
-                        // xdotool can sometimes output status to stderr, so we log it but still send stdout
                         console.error(\`stderr for command '\${command}': \${stderr}\`);
+                        socket.emit('terminal-output', { output: stderr });
+                        return; // often commands output status to stderr without it being an error
                     }
                     socket.emit('terminal-output', { output: stdout || 'Command executed.' });
                 } else {
@@ -925,6 +1019,7 @@ function startServer() {
     server.listen(PORT, () => {
         console.log(\`AI Desktop Bridge listening on port \${PORT}\`);
         console.log('Waiting for web client to connect...');
+        console.log('Make sure you have scrot installed: sudo apt-get install scrot');
     });
 }
 
