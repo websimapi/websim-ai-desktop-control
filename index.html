@@ -384,12 +384,13 @@
             role: "system",
             content: `You are a helpful desktop AI assistant. Your goal is to help the user control their computer.
             Analyze user requests and respond ONLY with a JSON object containing a list of actions.
-            Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command'.
+            Valid actions are: 'speak', 'move_mouse', 'click', 'type_text', 'run_terminal_command', 'capture_screen'.
             - 'speak': A friendly message to the user. Always include a speak action to confirm what you've done or to ask for clarification.
             - 'move_mouse': Requires 'x' and 'y' coordinates as percentages (0-100) of the screen.
             - 'click': Simulates a left click at the cursor's current location. No extra parameters.
             - 'type_text': Requires a 'text' parameter. This types the given text.
             - 'run_terminal_command': Requires a 'command' parameter. The user must confirm this action. The command will be typed into the currently active terminal window and Enter will be pressed.
+            - 'capture_screen': Captures the current desktop screen. The server will send the image to the client to be displayed.
 
             Example user request: "Run the command to list files in the terminal and tell me you did it."
             Your JSON response:
@@ -400,13 +401,12 @@
               ]
             }
             
-            Example: "Move the mouse to the top left of the screen and click."
+            Example: "Show me what's on the desktop."
             Your JSON response:
             {
               "actions": [
-                { "action": "move_mouse", "x": 5, "y": 5 },
-                { "action": "click" },
-                { "action": "speak", "message": "Done. I've clicked the top left of the screen." }
+                { "action": "speak", "message": "Here is a screenshot of your desktop." },
+                { "action": "capture_screen" }
               ]
             }
 
@@ -460,6 +460,21 @@
 
         socket.on('terminal-output', (data) => {
              appendToTerminal(`\n${data.output}<div class="prompt-line"><span class="prompt"></span><span class="typed-cursor"></span></div>`);
+        });
+
+        socket.on('screenshot-taken', (data) => {
+            const img = document.createElement('img');
+            img.src = data.image;
+            img.style.width = '100%';
+            img.style.borderRadius = '5px';
+            img.style.marginTop = '5px';
+
+            const messageEl = document.createElement('div');
+            messageEl.classList.add('chat-message', 'ai-message');
+            messageEl.appendChild(img);
+
+            chatMessages.appendChild(messageEl);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
         });
 
         // --- Voice Recognition ---
@@ -613,6 +628,9 @@
                         await speak("Okay, I won't run that command.");
                     }
                     break;
+                case 'capture_screen':
+                     socket.emit('execute-action', task);
+                     break;
             }
         }
 
@@ -753,9 +771,9 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 
 1.  **Unzip the Files**: Extract the contents of this .zip file into a new folder on your computer.
 
-2.  **Install System Dependencies**: The bridge relies on \`xdotool\`. Open a terminal and run the following command to install it.
+2.  **Install System Dependencies**: The bridge relies on \`xdotool\` for control and \`scrot\` for screenshots. Open a terminal and run the following command to install them.
     \`\`\`bash
-    sudo apt-get update && sudo apt-get install -y xdotool
+    sudo apt-get update && sudo apt-get install -y xdotool scrot
     \`\`\`
     This one command is all you need for system dependencies. No more build tools or complex libraries!
 
@@ -787,6 +805,8 @@ This Node.js application acts as a bridge between the web-based AI assistant and
 const http = require('http');
 const { Server } = require("socket.io");
 const { exec } = require("child_process");
+const fs = require('fs');
+const path = require('path');
 
 // --- CONFIGURATION ---
 const app = express();
@@ -820,7 +840,7 @@ io.on('connection', (socket) => {
 });
 
 // --- ACTION EXECUTION ---
-function executeAction(task, socket) {
+async function executeAction(task, socket) {
     try {
         let command;
         switch(task.action) {
@@ -838,8 +858,33 @@ function executeAction(task, socket) {
                 break;
             case 'run_terminal_command':
                 // This assumes a terminal window is already open and focused.
-                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.command}' && xdotool key enter\`;
+                // FIX: 'Return' is the correct key name for the Enter key in xdotool.
+                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.command}' && xdotool key Return\`;
                 break;
+            case 'capture_screen':
+                const screenshotPath = path.join(__dirname, 'desktop_capture.png');
+                // Use scrot to take a screenshot. -o overwrites, -q for quality.
+                exec(\`scrot -o -q 100 \${screenshotPath}\`, (error, stdout, stderr) => {
+                    if (error) {
+                        console.error('Screenshot failed:', error);
+                        return;
+                    }
+                    // Read the file and send it to the client as a base64 data URL
+                    fs.readFile(screenshotPath, (err, data) => {
+                        if(err) {
+                            console.error('Could not read screenshot file:', err);
+                            return;
+                        }
+                        const base64Image = 'data:image/png;base64,' + data.toString('base64');
+                        socket.emit('screenshot-taken', { image: base64Image });
+                        
+                        // Clean up the screenshot file
+                        fs.unlink(screenshotPath, (unlinkErr) => {
+                            if(unlinkErr) console.error('Could not delete screenshot file:', unlinkErr);
+                        });
+                    });
+                });
+                return; // Return early as this action is async and has no direct shell command to run in the final exec block
             // 'speak' action is handled client-side and doesn't require a command
             default:
                 console.log("Unknown action:", task.action);
@@ -855,9 +900,8 @@ function executeAction(task, socket) {
                         return;
                     }
                     if (stderr) {
+                        // xdotool can sometimes output status to stderr, so we log it but still send stdout
                         console.error(\`stderr for command '\${command}': \${stderr}\`);
-                        socket.emit('terminal-output', { output: stderr });
-                        return; // often commands output status to stderr without it being an error
                     }
                     socket.emit('terminal-output', { output: stdout || 'Command executed.' });
                 } else {
@@ -903,8 +947,7 @@ exec('xdotool getdisplaygeometry', (error, stdout, stderr) => {
         console.error("Output was:", stdout);
         process.exit(1);
     }
-});`;
-        }
+});
     </script>
 
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
