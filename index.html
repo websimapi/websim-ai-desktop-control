@@ -970,13 +970,15 @@ function executeAction(task, socket) {
                 command = "xdotool click 1"; // 1 for left click
                 break;
             case 'type_text':
-                // A short delay helps ensure the correct window is focused.
-                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.text}'\`;
+                // Escape the text properly to prevent command injection
+                const escapedText = task.text.replace(/'/g, "'\\''");
+                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${escapedText}'\`;
                 break;
             case 'run_terminal_command':
                 // This assumes a terminal window is already open and focused.
-                // Fixed: Use 'Return' instead of 'enter' for xdotool
-                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${task.command}' && xdotool key Return\`;
+                // Fixed: Use 'Return' instead of 'enter' for xdotool and escape the command
+                const escapedCommand = task.command.replace(/'/g, "'\\''");
+                command = \`sleep 0.2 && xdotool type --clearmodifiers '\${escapedCommand}' && xdotool key Return\`;
                 break;
             // 'speak' action is handled client-side and doesn't require a command
             default:
